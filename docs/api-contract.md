@@ -87,12 +87,10 @@ ascending `post_id`. `learned` returns the MLP's predicted like probability as
 - `422 Unprocessable Entity`: `user_id` is missing, `limit` is outside `1..50`,
   or `strategy` is unknown.
 
-## Create a post
+## Create and edit posts
 
-**Future endpoint:** `POST /posts`
-
-This is a written contract only. The HTTP endpoint and persistence flow are not
-implemented in this milestone.
+`POST /posts` creates a post. `PATCH /posts/{post_id}` updates only its content
+and re-runs the configured spam filter. Both return the persisted `spam_status`.
 
 ### Request
 
@@ -116,12 +114,17 @@ service.
   "id": 1,
   "user_id": 1,
   "content": "hello world",
-  "created_at": "2026-10-19T20:32:16Z"
+  "created_at": "2026-10-19T20:32:16Z",
+  "spam_status": "ok"
 }
 ```
 
-The response uses the existing `Post` domain model after the future persistence
-step assigns `id` and `created_at`.
+`spam_status` is `ok`, `spam`, or `unchecked`. A flagged post is still saved
+and returned. If the configured filter is disabled or fails, the status is
+`unchecked`. Seeded posts start as `unchecked`.
+
+The patch body is `{"content": "updated text"}` and its response is the updated
+post with HTTP `200 OK`; it re-checks and replaces `spam_status`.
 
 ### Validation and error cases
 
@@ -130,6 +133,51 @@ step assigns `id` and `created_at`.
 - `422 Unprocessable Entity`: `user_id` is zero or negative.
 - `422 Unprocessable Entity`: `content` is blank after trimming whitespace.
 - `404 Not Found`: the referenced user does not exist.
-- `500 Internal Server Error`: an unexpected infrastructure failure occurs.
+- `404 Not Found`: `PATCH` references an unknown post.
 
-CRUD persistence and the HTTP endpoint are intentionally deferred.
+## Make it funnier
+
+**Endpoint:** `POST /funnyfy`
+
+### Request
+
+```json
+{"text": "My code worked on the first try."}
+```
+
+`text` must contain 1–500 non-whitespace characters.
+
+### Successful response
+
+**Status:** `200 OK`
+
+```json
+{
+  "original": "My code worked on the first try.",
+  "rewritten": "My code worked on the first try; I suspect it is gathering evidence.",
+  "style": "sarcasm",
+  "model": "configured-local-model"
+}
+```
+
+This is only a suggestion; the endpoint does not save or publish it. The model
+must call `propose_rewrite` with a 1–500 character rewrite and style `pun`,
+`sarcasm`, or `absurd`.
+
+### Errors
+
+- `422 Unprocessable Entity`: missing, blank, or out-of-range text.
+- `503 Service Unavailable`: the configured local LLM is unreachable or times
+  out.
+- `502 Bad Gateway`: after one retry, the model has not returned a valid tool
+  call.
+
+## Compare spam filters
+
+**Endpoint:** `POST /moderation/check`
+
+Request body is `{"text": "<non-empty text>"}`. The response has
+`classifier` and `llm` objects, each with a `verdict` (`spam`, `ok`, or `null`)
+and `latency_ms`. The LLM result also includes `category` and `reason`. A failed
+filter returns a null verdict without suppressing the other result. This
+endpoint saves nothing.

@@ -11,8 +11,9 @@ What the instructor provides (this starter):
 - `tests/test_health.py` — test skeleton
 
 Search is implemented as a small in-memory search index over the seeded posts.
-`GET /feed` is implemented with a pure heap-based ranker; CRUD endpoints remain
-future work.
+`GET /feed` is implemented with a pure heap-based ranker. Week 9 adds post
+creation and content-only updates for spam flagging; other CRUD remains future
+work.
 
 ## Running it
 
@@ -35,9 +36,10 @@ in-memory index used by the application service. Retrieval computes cosine
 similarity and applies the deterministic `post_id` tie-breaker in application
 code.
 
-New posts are not yet implemented. When post creation is added, it should encode
-the new post through the same adapter and refresh or replace the in-memory index
-so it becomes searchable without requiring a process restart.
+Newly created or edited posts are persisted, but the in-memory search index is
+still the startup snapshot and does not include those changes until the app
+restarts. The search endpoint and its ranking behavior were not changed for
+Week 9.
 
 ## Feed
 
@@ -69,6 +71,37 @@ consumes six normalized signals in the notebook's order: freshness, affinity,
 popularity, user activity, lifetime likes, and item age. Inference is NumPy
 only; no training or machine-learning library runs in the API process. The
 model file is loaded once during application startup.
+
+## Funny rewrites and spam moderation
+
+The Week 9 endpoints use a local OpenAI-compatible chat-completions server;
+they never call a hosted API. Configure it before starting the app:
+
+```powershell
+$env:LLM_URL = "http://localhost:1234/v1/chat/completions"
+$env:LLM_MODEL = "your-loaded-local-model"
+$env:LLM_TIMEOUT_SECONDS = "30"
+$env:SPAM_FILTER = "classifier"
+```
+
+`LLM_URL` and `LLM_MODEL` have no built-in value and must match the local
+server/model. `LLM_TIMEOUT_SECONDS` defaults to `30`. `SPAM_FILTER` defaults
+to `classifier`; choose `llm` or `off` to change the filter used when posts
+are created or edited. Install the CPU-capable specialist model dependencies
+with `pip install -e ".[moderation]"`; its weights are fetched lazily on the
+first classification and are not stored in this repository. An unavailable
+filter never blocks posting: the saved `spam_status` is `unchecked`.
+
+- `POST /funnyfy` returns a tool-validated pun, sarcasm, or absurd rewrite as
+  a suggestion; it does not save or publish anything.
+- `POST /posts` creates a post, and `PATCH /posts/{id}` updates its content.
+  Both return `spam_status`: `ok`, `spam`, or `unchecked`.
+- `POST /moderation/check` runs both filters independently and returns their
+  verdicts and latencies without saving anything.
+
+The LLM only receives the submitted text and has no tools in moderation, so
+prompt injection can affect only its verdict—not database state or other posts.
+See `docs/moderation.md` for the default-filter rationale and limitations.
 
 ## Offline evaluation
 

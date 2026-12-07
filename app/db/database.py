@@ -24,7 +24,9 @@ CREATE TABLE IF NOT EXISTS post (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     user_id INTEGER NOT NULL REFERENCES user(id),
     content TEXT NOT NULL,
-    created_at TEXT NOT NULL DEFAULT (datetime('now'))
+    created_at TEXT NOT NULL DEFAULT (datetime('now')),
+    spam_status TEXT NOT NULL DEFAULT 'unchecked'
+        CHECK (spam_status IN ('ok', 'spam', 'unchecked'))
 );
 
 CREATE TABLE IF NOT EXISTS follow (
@@ -64,6 +66,15 @@ def init_db() -> None:
             conn.execute(
                 "UPDATE follow SET created_at = datetime('now') "
                 "WHERE created_at IS NULL"
+            )
+        post_columns = {
+            row["name"] for row in conn.execute("PRAGMA table_info(post)").fetchall()
+        }
+        if "spam_status" not in post_columns:
+            conn.execute(
+                "ALTER TABLE post ADD COLUMN spam_status TEXT NOT NULL "
+                "DEFAULT 'unchecked' "
+                "CHECK (spam_status IN ('ok', 'spam', 'unchecked'))"
             )
         conn.commit()
 
