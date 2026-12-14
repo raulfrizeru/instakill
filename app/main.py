@@ -27,6 +27,11 @@ logger = logging.getLogger(__name__)
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
+    initialize_services(app)
+    yield
+
+
+def initialize_services(app: FastAPI) -> None:
     init_db()
     posts = PostRepository().list_posts()
     app.state.search_service = SearchService(posts, HashingTextEncoder())
@@ -56,7 +61,6 @@ async def lifespan(app: FastAPI):
         classifier_filter, llm_filter
     )
     logger.info("Spam filter mode: %s", selected_filter)
-    yield
 
 
 app = FastAPI(title="InstaKill", lifespan=lifespan)
